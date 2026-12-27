@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "677675469763",
+    "project_id": "wf-cinema",
+    "storage_bucket": "wf-cinema.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:677675469763:android:ea97a03e249c1a553dcb76",
+        "android_client_info": {
+          "package_name": "com.fernando6489.wf_cinema"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBslS8oRLzXyAhNhiEXw0x0cLRuJ5c7JuU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

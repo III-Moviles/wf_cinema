@@ -1,0 +1,9 @@
+services:
+  wf-cinema:
+    container_name: wf-cinema
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8085:80"
+    restart: unless-stopped
