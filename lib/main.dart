@@ -194,7 +194,6 @@ class Login extends StatefulWidget {
 
 class _LoginState extends State<Login> {
   final TextEditingController correoController = TextEditingController();
-
   final TextEditingController passwordController = TextEditingController();
 
   final UsuarioService usuarioService = UsuarioService();
@@ -443,7 +442,6 @@ class Catalogo extends StatefulWidget {
 
 class _CatalogoState extends State<Catalogo> {
   final TextEditingController buscarController = TextEditingController();
-
   final PeliculaService peliculaService = PeliculaService();
 
   String busqueda = '';
@@ -630,7 +628,6 @@ class _CatalogoState extends State<Catalogo> {
 
                   final peliculasFiltradas = peliculas.where((pelicula) {
                     final titulo = pelicula['titulo']?.toString() ?? '';
-
                     final categoria = pelicula['categoria']?.toString() ?? '';
 
                     final coincideTitulo = titulo.toLowerCase().contains(
@@ -832,21 +829,25 @@ class _ReproductorState extends State<Reproductor> {
 
   String? errorReproductor;
 
+  // ==========================================
+  // RUTAS DE LOS VIDEOS
+  // ==========================================
+
   String? obtenerVideo(String titulo) {
     final nombre = titulo.toLowerCase();
 
     if (nombre.contains('spider-man') || nombre.contains('spiderman')) {
-      return '/assets/assets/videos/spiderman.mp4';
+      return 'assets/assets/videos/spiderman.mp4';
     }
 
     if (nombre.contains('rapidos') ||
         nombre.contains('rápidos') ||
         nombre.contains('furiosos')) {
-      return '/assets/assets/videos/rfx.mp4';
+      return 'assets/assets/videos/rfx.mp4';
     }
 
     if (nombre.contains('avengers') || nombre.contains('doomsday')) {
-      return '/assets/assets/videos/doomsday.mp4';
+      return 'assets/assets/videos/doomsday.mp4';
     }
 
     return null;
@@ -871,6 +872,8 @@ class _ReproductorState extends State<Reproductor> {
       return;
     }
 
+    // Resolver la ruta desde la dirección actual de la aplicación.
+    // Funciona con /wf_cinema/ en GitHub Pages y con localhost.
     final url = Uri.base.resolve(ruta).toString();
 
     debugPrint('PELÍCULA: ${widget.titulo}');
