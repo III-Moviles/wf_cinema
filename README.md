@@ -229,22 +229,6 @@ También se comprobó la compilación de producción para Flutter Web.
 
 ---
 
-## 11. Autoría académica
-
-**Proyecto:** WF Cinema – Aplicación de Streaming.
-
-**Institución:** Instituto Tecnológico Superior Quito Metropolitano.
-
-**Asignatura:** Aplicaciones Móviles III.
-
-**Docente:** Ing. Zurita Montaguano Vanessa Noemi.
-
-**Integrante:** Wladimir Vega Herrera.
-
-**Período académico:** Noviembre 2026 – Marzo 2027.
-
----
-
 ## Licencia
 
 Proyecto desarrollado con fines académicos y educativos.
