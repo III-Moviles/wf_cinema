@@ -1,16 +1,15 @@
-import 'dart:ui_web' as ui_web;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
-import 'package:web/web.dart' as web;
+import 'package:video_player/video_player.dart';
 
 import 'firebase_options.dart';
 
 import 'services/usuario_service.dart';
 import 'services/datos_iniciales.dart';
 import 'services/pelicula_service.dart';
+import 'services/carga_videos_service.dart';
 
 // ==========================================
 // INICIALIZACIÓN DE FIREBASE
@@ -238,6 +237,11 @@ class _LoginState extends State<Login> {
         throw Exception('No se pudo obtener el usuario autenticado');
       }
 
+      // Renovar el token para recibir las Custom Claims más recientes.
+      // En la cuenta administradora debe aparecer: admin: true.
+      final tokenResult = await usuario.getIdTokenResult(true);
+      debugPrint('Custom Claims del usuario: ${tokenResult.claims}');
+
       final usuarioExistente = await usuarioService.obtenerUsuario(usuario.uid);
 
       if (usuarioExistente == null) {
@@ -417,11 +421,349 @@ class _LoginState extends State<Login> {
                 ),
               ),
               const SizedBox(height: 20),
+
+              TextButton(
+                onPressed: cargando
+                    ? null
+                    : () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (context) => const Registro(),
+                          ),
+                        );
+                      },
+                child: const Text(
+                  '¿No tienes cuenta? Regístrate',
+                  style: TextStyle(
+                    color: Colors.lightBlueAccent,
+                    fontSize: 15,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 10),
+
               const Text(
                 'Disfruta del mejor entretenimiento',
                 style: TextStyle(color: textoSecundario, fontSize: 13),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// PANTALLA: REGISTRO DE USUARIOS
+// ==========================================
+
+class Registro extends StatefulWidget {
+  const Registro({super.key});
+
+  @override
+  State<Registro> createState() => _RegistroState();
+}
+
+class _RegistroState extends State<Registro> {
+  final TextEditingController correoController = TextEditingController();
+  final TextEditingController passwordController = TextEditingController();
+  final TextEditingController confirmarPasswordController =
+      TextEditingController();
+
+  final UsuarioService usuarioService = UsuarioService();
+
+  bool ocultarPassword = true;
+  bool ocultarConfirmacion = true;
+  bool cargando = false;
+
+  @override
+  void dispose() {
+    correoController.dispose();
+    passwordController.dispose();
+    confirmarPasswordController.dispose();
+    super.dispose();
+  }
+
+  void mostrarMensaje(String mensaje) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensaje)));
+  }
+
+  Future<void> registrarUsuario() async {
+    final correo = correoController.text.trim();
+    final password = passwordController.text;
+    final confirmarPassword = confirmarPasswordController.text;
+
+    if (correo.isEmpty || password.isEmpty || confirmarPassword.isEmpty) {
+      mostrarMensaje('Completa todos los campos.');
+      return;
+    }
+
+    if (password.length < 6) {
+      mostrarMensaje('La contraseña debe tener al menos 6 caracteres.');
+      return;
+    }
+
+    if (password != confirmarPassword) {
+      mostrarMensaje('Las contraseñas no coinciden.');
+      return;
+    }
+
+    setState(() {
+      cargando = true;
+    });
+
+    try {
+      final credencial = await FirebaseAuth.instance
+          .createUserWithEmailAndPassword(email: correo, password: password);
+
+      final usuario = credencial.user;
+
+      if (usuario == null) {
+        throw Exception('No se pudo crear la cuenta.');
+      }
+
+      // Guardar los datos del usuario en Realtime Database.
+      await usuarioService.guardarUsuario(usuario);
+
+      if (!mounted) return;
+
+      mostrarMensaje('¡Cuenta creada correctamente!');
+
+      // Firebase inicia sesión automáticamente después del registro.
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => const Catalogo()),
+      );
+    } on FirebaseAuthException catch (error) {
+      String mensaje;
+
+      switch (error.code) {
+        case 'email-already-in-use':
+          mensaje = 'Este correo ya está registrado.';
+          break;
+        case 'invalid-email':
+          mensaje = 'El correo electrónico no es válido.';
+          break;
+        case 'weak-password':
+          mensaje = 'La contraseña es demasiado débil.';
+          break;
+        case 'operation-not-allowed':
+          mensaje = 'El registro por correo no está habilitado en Firebase.';
+          break;
+        case 'network-request-failed':
+          mensaje = 'Error de conexión. Comprueba tu internet.';
+          break;
+        case 'too-many-requests':
+          mensaje = 'Demasiados intentos. Inténtalo más tarde.';
+          break;
+        default:
+          mensaje = 'No se pudo registrar: ${error.message}';
+      }
+
+      if (mounted) {
+        mostrarMensaje(mensaje);
+      }
+    } catch (error) {
+      if (mounted) {
+        mostrarMensaje('Error al guardar el usuario: $error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          cargando = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: azulOscuro,
+      appBar: AppBar(
+        backgroundColor: azulOscuro,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: const Text('Crear cuenta'),
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(30),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 450),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.person_add_alt_1,
+                  size: 85,
+                  color: Colors.lightBlueAccent,
+                ),
+
+                const SizedBox(height: 20),
+
+                const Text(
+                  'Únete a WF Cinema',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 27,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                const Text(
+                  'Crea tu cuenta para disfrutar del catálogo.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: textoSecundario, fontSize: 14),
+                ),
+
+                const SizedBox(height: 30),
+
+                TextField(
+                  controller: correoController,
+                  keyboardType: TextInputType.emailAddress,
+                  enabled: !cargando,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    labelText: 'Correo electrónico',
+                    labelStyle: const TextStyle(color: textoSecundario),
+                    prefixIcon: const Icon(
+                      Icons.email_outlined,
+                      color: Colors.lightBlueAccent,
+                    ),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.08),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 18),
+
+                TextField(
+                  controller: passwordController,
+                  obscureText: ocultarPassword,
+                  enabled: !cargando,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    labelText: 'Contraseña',
+                    labelStyle: const TextStyle(color: textoSecundario),
+                    prefixIcon: const Icon(
+                      Icons.lock_outline,
+                      color: Colors.lightBlueAccent,
+                    ),
+                    suffixIcon: IconButton(
+                      onPressed: () {
+                        setState(() {
+                          ocultarPassword = !ocultarPassword;
+                        });
+                      },
+                      icon: Icon(
+                        ocultarPassword
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                        color: Colors.white70,
+                      ),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.08),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 18),
+
+                TextField(
+                  controller: confirmarPasswordController,
+                  obscureText: ocultarConfirmacion,
+                  enabled: !cargando,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: InputDecoration(
+                    labelText: 'Confirmar contraseña',
+                    labelStyle: const TextStyle(color: textoSecundario),
+                    prefixIcon: const Icon(
+                      Icons.lock_reset,
+                      color: Colors.lightBlueAccent,
+                    ),
+                    suffixIcon: IconButton(
+                      onPressed: () {
+                        setState(() {
+                          ocultarConfirmacion = !ocultarConfirmacion;
+                        });
+                      },
+                      icon: Icon(
+                        ocultarConfirmacion
+                            ? Icons.visibility
+                            : Icons.visibility_off,
+                        color: Colors.white70,
+                      ),
+                    ),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: 0.08),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(height: 28),
+
+                SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton(
+                    onPressed: cargando ? null : registrarUsuario,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.blueAccent,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: cargando
+                        ? const SizedBox(
+                            width: 24,
+                            height: 24,
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                              strokeWidth: 2,
+                            ),
+                          )
+                        : const Text(
+                            'CREAR CUENTA',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                  ),
+                ),
+
+                const SizedBox(height: 15),
+
+                TextButton(
+                  onPressed: cargando
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                        },
+                  child: const Text(
+                    '¿Ya tienes cuenta? Inicia sesión',
+                    style: TextStyle(color: Colors.lightBlueAccent),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -446,11 +788,34 @@ class _CatalogoState extends State<Catalogo> {
 
   String busqueda = '';
   String generoSeleccionado = 'Todas';
+  bool esAdministrador = false;
 
   @override
   void initState() {
     super.initState();
+    verificarAdministrador();
     cargarPeliculasIniciales();
+  }
+
+  Future<void> verificarAdministrador() async {
+    try {
+      final usuario = FirebaseAuth.instance.currentUser;
+
+      if (usuario == null) return;
+
+      final tokenResult = await usuario.getIdTokenResult(true);
+      final claims = tokenResult.claims;
+
+      if (!mounted) return;
+
+      setState(() {
+        esAdministrador = claims?['admin'] == true;
+      });
+
+      debugPrint('¿Es administrador?: $esAdministrador');
+    } catch (e) {
+      debugPrint('Error verificando administrador: $e');
+    }
   }
 
   Future<void> cargarPeliculasIniciales() async {
@@ -515,6 +880,19 @@ class _CatalogoState extends State<Catalogo> {
         backgroundColor: azulOscuro,
         foregroundColor: Colors.white,
         actions: [
+          if (esAdministrador)
+            IconButton(
+              icon: const Icon(Icons.cloud_upload, color: verde),
+              tooltip: 'Administrar videos',
+              onPressed: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => const CargaVideosAdmin(),
+                  ),
+                );
+              },
+            ),
           IconButton(
             icon: const Icon(Icons.logout, color: verde),
             tooltip: 'Cerrar sesión',
@@ -776,6 +1154,10 @@ class _CatalogoState extends State<Catalogo> {
                                               imagen: imagen,
                                               sinopsis: sinopsis,
                                               anio: anio,
+                                              videoUrl:
+                                                  pelicula['videoUrl']
+                                                      ?.toString() ??
+                                                  '',
                                             ),
                                           ),
                                         );
@@ -807,6 +1189,7 @@ class Reproductor extends StatefulWidget {
   final String imagen;
   final String sinopsis;
   final String anio;
+  final String videoUrl;
 
   const Reproductor({
     super.key,
@@ -815,6 +1198,7 @@ class Reproductor extends StatefulWidget {
     required this.imagen,
     required this.sinopsis,
     required this.anio,
+    required this.videoUrl,
   });
 
   @override
@@ -822,132 +1206,116 @@ class Reproductor extends StatefulWidget {
 }
 
 class _ReproductorState extends State<Reproductor> {
-  static int _contadorReproductores = 0;
+  VideoPlayerController? _controller;
 
-  late final String viewType;
-  late final web.HTMLVideoElement video;
+  bool _cargando = true;
+  String? _error;
 
-  String? errorReproductor;
+  @override
+  void initState() {
+    super.initState();
+    inicializarVideo();
+  }
 
-  // ==========================================
-  // RUTAS DE LOS VIDEOS
-  // ==========================================
-
-  String? obtenerVideo(String titulo) {
+  // Respaldo temporal mientras Firebase Storage
+  // todavía no está habilitado.
+  String? obtenerVideoLocal(String titulo) {
     final nombre = titulo.toLowerCase();
 
     if (nombre.contains('spider-man') || nombre.contains('spiderman')) {
-      return 'assets/assets/videos/spiderman.mp4';
+      return 'assets/videos/spiderman.mp4';
     }
 
     if (nombre.contains('rapidos') ||
         nombre.contains('rápidos') ||
         nombre.contains('furiosos')) {
-      return 'assets/assets/videos/rfx.mp4';
+      return 'assets/videos/rfx.mp4';
     }
 
     if (nombre.contains('avengers') || nombre.contains('doomsday')) {
-      return 'assets/assets/videos/doomsday.mp4';
+      return 'assets/videos/doomsday.mp4';
     }
 
     return null;
   }
 
-  @override
-  void initState() {
-    super.initState();
+  Future<void> inicializarVideo() async {
+    try {
+      late VideoPlayerController nuevoController;
 
-    viewType = 'wf-cinema-video-${_contadorReproductores++}';
+      if (widget.videoUrl.trim().isNotEmpty) {
+        // Reproducción desde Firebase Storage.
+        nuevoController = VideoPlayerController.networkUrl(
+          Uri.parse(widget.videoUrl),
+        );
+      } else {
+        // Respaldo temporal desde los assets locales.
+        final rutaLocal = obtenerVideoLocal(widget.titulo);
 
-    crearReproductor();
-  }
+        if (rutaLocal == null) {
+          throw Exception('Esta película todavía no tiene un video asignado.');
+        }
 
-  void crearReproductor() {
-    debugPrint('WF CINEMA: preparando reproductor integrado');
+        nuevoController = VideoPlayerController.asset(rutaLocal);
+      }
 
-    final ruta = obtenerVideo(widget.titulo);
+      _controller = nuevoController;
 
-    if (ruta == null) {
-      errorReproductor = 'No existe un vídeo asignado a esta película.';
-      return;
-    }
-
-    // Resolver la ruta desde la dirección actual de la aplicación.
-    // Funciona con /wf_cinema/ en GitHub Pages y con localhost.
-    final url = Uri.base.resolve(ruta).toString();
-
-    debugPrint('PELÍCULA: ${widget.titulo}');
-    debugPrint('VIDEO: $url');
-
-    video = web.HTMLVideoElement();
-
-    video
-      ..src = url
-      ..controls = true
-      ..autoplay = false
-      ..preload = 'metadata'
-      ..muted = false
-      ..setAttribute('playsinline', 'true');
-
-    video.style
-      ..setProperty('width', '100%')
-      ..setProperty('height', '100%')
-      ..setProperty('object-fit', 'contain')
-      ..setProperty('background', '#000000')
-      ..setProperty('display', 'block')
-      ..setProperty('border-radius', '10px');
-
-    video.onLoadedMetadata.listen((event) {
-      debugPrint('VIDEO CARGADO');
-      debugPrint('DURACIÓN: ${video.duration}');
-      debugPrint('RESOLUCIÓN: ${video.videoWidth} x ${video.videoHeight}');
-    });
-
-    video.onCanPlay.listen((event) {
-      debugPrint('VIDEO LISTO PARA REPRODUCIR');
-    });
-
-    video.onError.listen((event) {
-      final codigo = video.error?.code;
-
-      debugPrint('ERROR DE VIDEO: $codigo');
+      await nuevoController.initialize();
 
       if (!mounted) return;
 
       setState(() {
-        errorReproductor = 'No se pudo cargar el vídeo. Código: $codigo';
+        _cargando = false;
+        _error = null;
       });
-    });
+    } catch (e) {
+      if (!mounted) return;
 
-    final registrado = ui_web.platformViewRegistry.registerViewFactory(
-      viewType,
-      (int viewId) => video,
-    );
+      setState(() {
+        _cargando = false;
+        _error = 'No se pudo cargar el video: $e';
+      });
+    }
+  }
 
-    if (!registrado) {
-      errorReproductor = 'No se pudo registrar el reproductor de vídeo.';
+  Future<void> alternarReproduccion() async {
+    final controller = _controller;
+
+    if (controller == null || !controller.value.isInitialized) {
       return;
     }
 
-    video.load();
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      await controller.play();
+    }
 
-    debugPrint('REPRODUCTOR INTEGRADO REGISTRADO');
+    if (mounted) setState(() {});
+  }
+
+  Future<void> cambiarVolumen(double valor) async {
+    await _controller?.setVolume(valor);
+  }
+
+  String formatearDuracion(Duration duracion) {
+    final minutos = duracion.inMinutes;
+    final segundos = duracion.inSeconds.remainder(60);
+
+    return '$minutos:${segundos.toString().padLeft(2, '0')}';
   }
 
   @override
   void dispose() {
-    debugPrint('CERRANDO REPRODUCTOR WF CINEMA');
-
-    video.pause();
-    video.removeAttribute('src');
-    video.load();
-    video.remove();
-
+    _controller?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final controller = _controller;
+
     return Scaffold(
       backgroundColor: azulOscuro,
       appBar: AppBar(
@@ -1046,7 +1414,17 @@ class _ReproductorState extends State<Reproductor> {
 
                 const SizedBox(height: 12),
 
-                if (errorReproductor != null)
+                if (_cargando)
+                  const AspectRatio(
+                    aspectRatio: 16 / 9,
+                    child: ColoredBox(
+                      color: Colors.black,
+                      child: Center(
+                        child: CircularProgressIndicator(color: verde),
+                      ),
+                    ),
+                  )
+                else if (_error != null)
                   Container(
                     padding: const EdgeInsets.all(15),
                     decoration: BoxDecoration(
@@ -1054,7 +1432,7 @@ class _ReproductorState extends State<Reproductor> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      errorReproductor!,
+                      _error!,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         color: Colors.redAccent,
@@ -1062,17 +1440,70 @@ class _ReproductorState extends State<Reproductor> {
                       ),
                     ),
                   )
-                else
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: AspectRatio(
-                      aspectRatio: 16 / 9,
-                      child: Container(
-                        color: Colors.black,
-                        width: double.infinity,
-                        child: HtmlElementView(viewType: viewType),
+                else if (controller != null && controller.value.isInitialized)
+                  Column(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: AspectRatio(
+                          aspectRatio: controller.value.aspectRatio,
+                          child: VideoPlayer(controller),
+                        ),
                       ),
-                    ),
+
+                      const SizedBox(height: 12),
+
+                      VideoProgressIndicator(
+                        controller,
+                        allowScrubbing: true,
+                        colors: const VideoProgressColors(
+                          playedColor: verde,
+                          bufferedColor: textoSecundario,
+                          backgroundColor: Colors.white24,
+                        ),
+                      ),
+
+                      const SizedBox(height: 12),
+
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: alternarReproduccion,
+                            icon: Icon(
+                              controller.value.isPlaying
+                                  ? Icons.pause_circle_filled
+                                  : Icons.play_circle_fill,
+                              color: verde,
+                              size: 42,
+                            ),
+                          ),
+
+                          Text(
+                            formatearDuracion(controller.value.position),
+                            style: const TextStyle(color: Colors.white),
+                          ),
+
+                          const Spacer(),
+
+                          const Icon(Icons.volume_down, color: textoSecundario),
+
+                          Expanded(
+                            child: Slider(
+                              value: controller.value.volume,
+                              min: 0,
+                              max: 1,
+                              activeColor: verde,
+                              onChanged: cambiarVolumen,
+                            ),
+                          ),
+
+                          Text(
+                            formatearDuracion(controller.value.duration),
+                            style: const TextStyle(color: Colors.white),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
 
                 const SizedBox(height: 30),
@@ -1094,6 +1525,268 @@ class _ReproductorState extends State<Reproductor> {
                 ),
 
                 const SizedBox(height: 30),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==========================================
+// PANTALLA 5: ADMINISTRACIÓN DE VIDEOS
+// ==========================================
+
+class CargaVideosAdmin extends StatefulWidget {
+  const CargaVideosAdmin({super.key});
+
+  @override
+  State<CargaVideosAdmin> createState() => _CargaVideosAdminState();
+}
+
+class _CargaVideosAdminState extends State<CargaVideosAdmin> {
+  final CargaVideosService _cargaVideosService = CargaVideosService();
+
+  bool _verificandoPermisos = true;
+  bool _esAdministrador = false;
+  bool _cargando = false;
+
+  String _mensaje = '';
+  List<String> _resultados = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _verificarPermisos();
+  }
+
+  // Verificar nuevamente los permisos al entrar a esta pantalla.
+  Future<void> _verificarPermisos() async {
+    try {
+      final usuario = FirebaseAuth.instance.currentUser;
+
+      if (usuario == null) {
+        throw Exception('No hay un usuario autenticado.');
+      }
+
+      final tokenResult = await usuario.getIdTokenResult(true);
+      final claims = tokenResult.claims;
+
+      if (!mounted) return;
+
+      setState(() {
+        _esAdministrador = claims?['admin'] == true;
+        _verificandoPermisos = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _esAdministrador = false;
+        _verificandoPermisos = false;
+        _mensaje = 'No se pudieron verificar los permisos: $e';
+      });
+    }
+  }
+
+  // Solicitar confirmación antes de iniciar cualquier transferencia.
+  Future<void> _cargarVideos() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Confirmar carga de videos'),
+          content: const Text(
+            'Se intentarán cargar los tres videos a Firebase Storage. '
+            'Los que ya tengan una URL registrada en Realtime Database '
+            'se omitirán. Esta operación utilizará datos de tu proyecto '
+            'Firebase. ¿Deseas continuar?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Continuar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmar != true || !mounted) return;
+
+    setState(() {
+      _cargando = true;
+      _mensaje = 'Procesando los videos...';
+      _resultados = [];
+    });
+
+    try {
+      final resultados = await _cargaVideosService.cargarVideosIniciales();
+
+      if (!mounted) return;
+
+      setState(() {
+        _resultados = resultados;
+        _mensaje = 'Proceso finalizado.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _mensaje = 'Ocurrió un error durante la carga: $e';
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _cargando = false;
+        });
+      }
+    }
+  }
+
+  Widget _construirVideo(String titulo, String archivo) {
+    return Card(
+      color: const Color(0xFF102B49),
+      margin: const EdgeInsets.only(bottom: 12),
+      child: ListTile(
+        leading: const Icon(Icons.movie, color: verde),
+        title: Text(titulo, style: const TextStyle(color: Colors.white)),
+        subtitle: Text(archivo, style: const TextStyle(color: textoSecundario)),
+        trailing: const Icon(Icons.video_file, color: verde),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_verificandoPermisos) {
+      return Scaffold(
+        backgroundColor: azulOscuro,
+        appBar: AppBar(
+          title: const Text('Administración de videos'),
+          backgroundColor: azulOscuro,
+        ),
+        body: const Center(child: CircularProgressIndicator(color: verde)),
+      );
+    }
+
+    if (!_esAdministrador) {
+      return Scaffold(
+        backgroundColor: azulOscuro,
+        appBar: AppBar(
+          title: const Text('Acceso restringido'),
+          backgroundColor: azulOscuro,
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.lock, color: Colors.redAccent, size: 65),
+                const SizedBox(height: 16),
+                const Text(
+                  'No tienes permisos de administrador.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: Colors.white, fontSize: 18),
+                ),
+                if (_mensaje.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    _mensaje,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: textoSecundario),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: azulOscuro,
+      appBar: AppBar(
+        title: const Text('Administración de videos'),
+        backgroundColor: azulOscuro,
+        foregroundColor: Colors.white,
+      ),
+      body: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 650),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(Icons.cloud_upload, size: 75, color: verde),
+                const SizedBox(height: 18),
+                const Text(
+                  'Firebase Storage',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'Carga los videos de WF Cinema desde los archivos '
+                  'locales hacia Firebase Storage.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: textoSecundario),
+                ),
+                const SizedBox(height: 28),
+                _construirVideo('Spider-Man', 'spiderman.mp4'),
+                _construirVideo('Rápidos y Furiosos', 'rfx.mp4'),
+                _construirVideo('Avengers: Doomsday', 'doomsday.mp4'),
+                const SizedBox(height: 18),
+                ElevatedButton.icon(
+                  onPressed: _cargando ? null : _cargarVideos,
+                  icon: const Icon(Icons.cloud_upload),
+                  label: Text(_cargando ? 'PROCESANDO...' : 'CARGAR VIDEOS'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: verde,
+                    foregroundColor: azulOscuro,
+                    padding: const EdgeInsets.symmetric(vertical: 17),
+                  ),
+                ),
+                if (_cargando) ...[
+                  const SizedBox(height: 20),
+                  const LinearProgressIndicator(color: verde),
+                ],
+                if (_mensaje.isNotEmpty) ...[
+                  const SizedBox(height: 20),
+                  Text(
+                    _mensaje,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ],
+                if (_resultados.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const Text(
+                    'Resultados:',
+                    style: TextStyle(color: verde, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  ..._resultados.map(
+                    (resultado) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: SelectableText(
+                        resultado,
+                        style: const TextStyle(color: textoSecundario),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

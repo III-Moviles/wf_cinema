@@ -52,4 +52,29 @@ class PeliculaService {
       return {'id': pelicula.key, ...datos};
     }).toList();
   }
+
+  // Obtener la URL actual del video de una película.
+  Future<String?> obtenerVideoUrl({required String id}) async {
+    final snapshot = await _peliculasRef.child(id).child('videoUrl').get();
+
+    if (!snapshot.exists) {
+      return null;
+    }
+
+    final url = snapshot.value?.toString().trim();
+
+    if (url == null || url.isEmpty) {
+      return null;
+    }
+
+    return url;
+  }
+
+  // Actualizar la URL del video de una película.
+  Future<void> actualizarVideoUrl({
+    required String id,
+    required String videoUrl,
+  }) async {
+    await _peliculasRef.child(id).update({'videoUrl': videoUrl});
+  }
 }

@@ -1,10 +1,10 @@
-
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 
 class UsuarioService {
-  final DatabaseReference _usuariosRef =
-      FirebaseDatabase.instance.ref('usuarios');
+  final DatabaseReference _usuariosRef = FirebaseDatabase.instance.ref(
+    'usuarios',
+  );
 
   Future<void> guardarUsuario(User usuario) async {
     final referencia = _usuariosRef.child(usuario.uid);
@@ -26,9 +26,7 @@ class UsuarioService {
       return null;
     }
 
-    return Map<String, dynamic>.from(
-      snapshot.value as Map,
-    );
+    return Map<String, dynamic>.from(snapshot.value as Map);
   }
 
   Future<void> actualizarUltimoAcceso(String uid) async {
